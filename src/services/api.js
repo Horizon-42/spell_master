@@ -208,43 +208,139 @@ export const playAudio = (audioUrl) => {
   })
 }
 
-// Use Web Speech API as fallback for pronunciation - returns a Promise
+// Wait for voices to be loaded (Chrome needs this)
+let voicesLoaded = false
+if ('speechSynthesis' in window) {
+  speechSynthesis.onvoiceschanged = () => {
+    voicesLoaded = true
+    console.log('Voices loaded:', speechSynthesis.getVoices().length)
+  }
+  // Try to load voices immediately
+  if (speechSynthesis.getVoices().length > 0) {
+    voicesLoaded = true
+  }
+}
+
+// Use Web Speech API for pronunciation - returns a Promise
 export const speakWord = (word, language = 'en') => {
+  console.log('>>> speakWord called with:', { word: word?.substring(0, 50), language })
+  
   return new Promise((resolve) => {
-    if ('speechSynthesis' in window && word) {
-      // Cancel any ongoing speech
-      speechSynthesis.cancel()
+    // Check if speech synthesis is available
+    if (!('speechSynthesis' in window)) {
+      console.log('❌ Speech synthesis NOT available in this browser')
+      resolve()
+      return
+    }
+    
+    if (!word) {
+      console.log('❌ No word provided')
+      resolve()
+      return
+    }
+
+    // Cancel any ongoing speech
+    speechSynthesis.cancel()
+    
+    // Get voices
+    let voices = speechSynthesis.getVoices()
+    console.log('Available voices:', voices.length)
+
+    const speak = () => {
+      voices = speechSynthesis.getVoices()
+      console.log('Voices at speak time:', voices.length)
       
-      // Small delay to ensure cancel completes
+      const utterance = new SpeechSynthesisUtterance(word)
+      
+      const langCode = language === 'de' ? 'de' : 'en'
+      
+      // Try to find a matching voice
+      const voice = voices.find(v => v.lang.startsWith(langCode))
+      if (voice) {
+        utterance.voice = voice
+        console.log('Using voice:', voice.name, voice.lang)
+      } else {
+        console.log('No matching voice found for:', langCode)
+      }
+      
+      utterance.lang = language === 'de' ? 'de-DE' : 'en-US'
+      utterance.rate = 0.85
+      utterance.pitch = 1
+      utterance.volume = 1
+
+      let resolved = false
+      const safeResolve = () => {
+        if (!resolved) {
+          resolved = true
+          resolve()
+        }
+      }
+
+      utterance.onstart = () => {
+        console.log('▶️ Speech STARTED:', word.substring(0, 50))
+      }
+
+      utterance.onend = () => {
+        console.log('✓ Speech ENDED:', word.substring(0, 50))
+        safeResolve()
+      }
+
+      utterance.onerror = (e) => {
+        console.log('✗ Speech ERROR:', e.error, word.substring(0, 50))
+        safeResolve()
+      }
+
+      console.log('🔊 Calling speechSynthesis.speak()...')
+      speechSynthesis.speak(utterance)
+      
+      // Check if it's actually speaking
       setTimeout(() => {
-        const utterance = new SpeechSynthesisUtterance(word)
-        utterance.lang = language === 'de' ? 'de-DE' : 'en-US'
-        utterance.rate = 0.8
-        
-        utterance.onend = () => {
-          console.log('Speech ended:', word.substring(0, 30) + '...')
-          resolve()
+        console.log('Speech state - speaking:', speechSynthesis.speaking, 'pending:', speechSynthesis.pending)
+      }, 100)
+
+      // Fallback timeout - estimate ~100ms per character, minimum 5 seconds
+      const estimatedDuration = Math.max(5000, word.length * 100)
+      setTimeout(() => {
+        if (!resolved) {
+          console.log('⏱ Speech timeout after', estimatedDuration, 'ms')
+          speechSynthesis.cancel()
+          safeResolve()
         }
-        utterance.onerror = (e) => {
-          console.log('Speech error:', e)
-          resolve()
+      }, estimatedDuration)
+    }
+
+    // Wait for voices if not loaded yet
+    if (voices.length === 0) {
+      console.log('⏳ Waiting for voices to load...')
+      
+      // Set up the voices changed handler
+      const handleVoicesChanged = () => {
+        console.log('Voices changed event fired')
+        speechSynthesis.removeEventListener('voiceschanged', handleVoicesChanged)
+        setTimeout(speak, 100)
+      }
+      speechSynthesis.addEventListener('voiceschanged', handleVoicesChanged)
+      
+      // Also check periodically
+      let attempts = 0
+      const checkVoices = setInterval(() => {
+        attempts++
+        const v = speechSynthesis.getVoices()
+        if (v.length > 0) {
+          console.log('Voices loaded after', attempts, 'checks')
+          clearInterval(checkVoices)
+          speechSynthesis.removeEventListener('voiceschanged', handleVoicesChanged)
+          setTimeout(speak, 100)
         }
-        
-        console.log('Speaking:', word.substring(0, 30) + '...')
-        speechSynthesis.speak(utterance)
-        
-        // Fallback timeout in case onend doesn't fire (some browsers)
-        const estimatedDuration = Math.max(2000, word.length * 80)
-        setTimeout(() => {
-          if (speechSynthesis.speaking) {
-            // Still speaking, let it continue
-          } else {
-            resolve()
-          }
-        }, estimatedDuration)
+        if (attempts > 30) { // 3 seconds
+          console.log('Gave up waiting for voices, trying anyway')
+          clearInterval(checkVoices)
+          speak()
+        }
       }, 100)
     } else {
-      resolve()
+      console.log('Voices already loaded, speaking immediately')
+      setTimeout(speak, 100)
     }
   })
 }

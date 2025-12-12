@@ -22,14 +22,15 @@ function TypingPractice({ mode, language, updateStats }) {
     setShowHint(false)
 
     let newText = ''
+    let newWordData = null
     
     if (mode === 'word') {
       const words = getWords(language, 1)
       newText = words[0]
       
       // Fetch word data for audio
-      const data = await fetchWordData(newText, language)
-      setWordData(data)
+      newWordData = await fetchWordData(newText, language)
+      setWordData(newWordData)
     } else if (mode === 'sentence') {
       newText = getSentence(language)
       setWordData(null)
@@ -45,6 +46,39 @@ function TypingPractice({ mode, language, updateStats }) {
     setTimeout(() => {
       inputRef.current?.focus()
     }, 100)
+
+    // Play audio at the BEGINNING of each practice
+    // Small delay to ensure UI is ready
+    const playStartAudio = async () => {
+      console.log('=== Playing start audio ===')
+      console.log('Mode:', mode)
+      console.log('Text:', newText?.substring(0, 50))
+      
+      setIsPlayingAudio(true)
+      
+      try {
+        if (mode === 'word') {
+          console.log('Word mode - audio URL:', newWordData?.audio)
+          if (newWordData?.audio) {
+            await playAudio(newWordData.audio)
+          } else {
+            console.log('No API audio, using speech synthesis')
+            await speakWord(newText, language)
+          }
+        } else if (mode === 'sentence') {
+          console.log('Sentence mode - calling speakWord')
+          await speakWord(newText, language)
+        }
+        // For paragraphs: don't auto-play (too long)
+      } catch (err) {
+        console.error('Audio error:', err)
+      }
+      
+      setIsPlayingAudio(false)
+      console.log('=== Audio finished ===')
+    }
+
+    setTimeout(playStartAudio, 300)
   }, [mode, language])
 
   // Load content when mode or language changes
@@ -133,7 +167,7 @@ function TypingPractice({ mode, language, updateStats }) {
       wordsCompleted: newWordsCompleted
     })
 
-    // Auto-play audio when word is completed, wait for it to finish
+    // For WORD mode: play audio again at the end as confirmation
     if (currentMode === 'word') {
       setIsPlayingAudio(true)
       if (currentWordData?.audio) {
@@ -144,27 +178,25 @@ function TypingPractice({ mode, language, updateStats }) {
       setIsPlayingAudio(false)
     }
     
-    // Read the whole sentence after sentence mode is complete
-    if (currentMode === 'sentence') {
-      setIsPlayingAudio(true)
-      await speakWord(currentText, currentLanguage)
-      setIsPlayingAudio(false)
-    }
+    // For SENTENCE mode: audio plays at the START of next one (not at end)
+    // Just load next content
     
     loadContent()
   }
 
-  // Play audio for current word
-  const handlePlayAudio = () => {
-    if (mode === 'word') {
-      if (wordData?.audio) {
-        playAudio(wordData.audio)
-      } else {
-        speakWord(text, language)
-      }
+  // Play audio for current word/sentence/paragraph
+  const handlePlayAudio = async () => {
+    if (isPlayingAudio) return
+    
+    setIsPlayingAudio(true)
+    
+    if (mode === 'word' && wordData?.audio) {
+      await playAudio(wordData.audio)
     } else {
-      speakWord(text, language)
+      await speakWord(text, language)
     }
+    
+    setIsPlayingAudio(false)
   }
 
   // Render the text with highlighting
@@ -215,8 +247,13 @@ function TypingPractice({ mode, language, updateStats }) {
         </div>
         
         <div className="controls-row">
-          <button className="audio-btn" onClick={handlePlayAudio} title="Listen to pronunciation">
-            🔊 Listen
+          <button 
+            className={`audio-btn ${isPlayingAudio ? 'playing' : ''}`} 
+            onClick={handlePlayAudio} 
+            title="Listen to pronunciation"
+            disabled={isPlayingAudio}
+          >
+            {isPlayingAudio ? '🔊 Playing...' : '🔊 Listen'}
           </button>
           <button className="skip-btn" onClick={loadContent} title="Skip to next (Esc)">
             ⏭️ Skip
