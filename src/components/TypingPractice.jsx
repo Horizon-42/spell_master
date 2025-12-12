@@ -11,6 +11,7 @@ function TypingPractice({ mode, language, updateStats }) {
   const [totalChars, setTotalChars] = useState(0)
   const [wordsCompleted, setWordsCompleted] = useState(0)
   const [showHint, setShowHint] = useState(false)
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false)
   const inputRef = useRef(null)
 
   // Load new content based on mode
@@ -80,7 +81,15 @@ function TypingPractice({ mode, language, updateStats }) {
     if (currentIndex >= text.length) return
     
     const expectedChar = text[currentIndex]
-    const isCorrect = newChar === expectedChar
+    
+    // For English: ignore case (case-insensitive)
+    // For German: keep case-sensitive
+    let isCorrect
+    if (language === 'en') {
+      isCorrect = newChar?.toLowerCase() === expectedChar?.toLowerCase()
+    } else {
+      isCorrect = newChar === expectedChar
+    }
 
     setTotalChars(prev => prev + 1)
     
@@ -106,7 +115,10 @@ function TypingPractice({ mode, language, updateStats }) {
     })
   }
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
+    // Prevent double-triggers while audio is playing
+    if (isPlayingAudio) return
+    
     const newWordsCompleted = wordsCompleted + 1
     setWordsCompleted(newWordsCompleted)
     updateStats({
@@ -114,6 +126,25 @@ function TypingPractice({ mode, language, updateStats }) {
       totalChars,
       wordsCompleted: newWordsCompleted
     })
+
+    // Auto-play audio when word is completed, wait for it to finish
+    if (mode === 'word') {
+      setIsPlayingAudio(true)
+      if (wordData?.audio) {
+        await playAudio(wordData.audio)
+      } else {
+        await speakWord(text, language)
+      }
+      setIsPlayingAudio(false)
+    }
+    
+    // Read the whole sentence after sentence mode is complete
+    if (mode === 'sentence') {
+      setIsPlayingAudio(true)
+      await speakWord(text, language)
+      setIsPlayingAudio(false)
+    }
+    
     loadContent()
   }
 
@@ -240,8 +271,11 @@ function TypingPractice({ mode, language, updateStats }) {
               </kbd>
             </>
           )}
-          {currentIndex >= text.length && (
+          {currentIndex >= text.length && !isPlayingAudio && (
             <span className="complete-message">✓ Complete! Press Enter for next</span>
+          )}
+          {isPlayingAudio && (
+            <span className="playing-message">🔊 Playing audio...</span>
           )}
         </div>
       </div>

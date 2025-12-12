@@ -191,21 +191,39 @@ export const fetchWordData = async (word, language = 'en') => {
   }
 }
 
-// Play audio for a word
+// Play audio for a word - returns a Promise that resolves when audio ends
 export const playAudio = (audioUrl) => {
-  if (audioUrl) {
-    const audio = new Audio(audioUrl)
-    audio.play().catch(err => console.log('Audio playback error:', err))
-  }
+  return new Promise((resolve) => {
+    if (audioUrl) {
+      const audio = new Audio(audioUrl)
+      audio.onended = () => resolve()
+      audio.onerror = () => resolve()
+      audio.play().catch(err => {
+        console.log('Audio playback error:', err)
+        resolve()
+      })
+    } else {
+      resolve()
+    }
+  })
 }
 
-// Use Web Speech API as fallback for pronunciation
+// Use Web Speech API as fallback for pronunciation - returns a Promise
 export const speakWord = (word, language = 'en') => {
-  if ('speechSynthesis' in window) {
-    const utterance = new SpeechSynthesisUtterance(word)
-    utterance.lang = language === 'de' ? 'de-DE' : 'en-US'
-    utterance.rate = 0.8
-    speechSynthesis.speak(utterance)
-  }
+  return new Promise((resolve) => {
+    if ('speechSynthesis' in window) {
+      // Cancel any ongoing speech
+      speechSynthesis.cancel()
+      
+      const utterance = new SpeechSynthesisUtterance(word)
+      utterance.lang = language === 'de' ? 'de-DE' : 'en-US'
+      utterance.rate = 0.8
+      utterance.onend = () => resolve()
+      utterance.onerror = () => resolve()
+      speechSynthesis.speak(utterance)
+    } else {
+      resolve()
+    }
+  })
 }
 
