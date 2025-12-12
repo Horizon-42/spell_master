@@ -211,16 +211,38 @@ export const playAudio = (audioUrl) => {
 // Use Web Speech API as fallback for pronunciation - returns a Promise
 export const speakWord = (word, language = 'en') => {
   return new Promise((resolve) => {
-    if ('speechSynthesis' in window) {
+    if ('speechSynthesis' in window && word) {
       // Cancel any ongoing speech
       speechSynthesis.cancel()
       
-      const utterance = new SpeechSynthesisUtterance(word)
-      utterance.lang = language === 'de' ? 'de-DE' : 'en-US'
-      utterance.rate = 0.8
-      utterance.onend = () => resolve()
-      utterance.onerror = () => resolve()
-      speechSynthesis.speak(utterance)
+      // Small delay to ensure cancel completes
+      setTimeout(() => {
+        const utterance = new SpeechSynthesisUtterance(word)
+        utterance.lang = language === 'de' ? 'de-DE' : 'en-US'
+        utterance.rate = 0.8
+        
+        utterance.onend = () => {
+          console.log('Speech ended:', word.substring(0, 30) + '...')
+          resolve()
+        }
+        utterance.onerror = (e) => {
+          console.log('Speech error:', e)
+          resolve()
+        }
+        
+        console.log('Speaking:', word.substring(0, 30) + '...')
+        speechSynthesis.speak(utterance)
+        
+        // Fallback timeout in case onend doesn't fire (some browsers)
+        const estimatedDuration = Math.max(2000, word.length * 80)
+        setTimeout(() => {
+          if (speechSynthesis.speaking) {
+            // Still speaking, let it continue
+          } else {
+            resolve()
+          }
+        }, estimatedDuration)
+      }, 100)
     } else {
       resolve()
     }

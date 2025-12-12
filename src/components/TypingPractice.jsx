@@ -119,6 +119,12 @@ function TypingPractice({ mode, language, updateStats }) {
     // Prevent double-triggers while audio is playing
     if (isPlayingAudio) return
     
+    // Capture current values before any state changes
+    const currentText = text
+    const currentWordData = wordData
+    const currentMode = mode
+    const currentLanguage = language
+    
     const newWordsCompleted = wordsCompleted + 1
     setWordsCompleted(newWordsCompleted)
     updateStats({
@@ -128,20 +134,20 @@ function TypingPractice({ mode, language, updateStats }) {
     })
 
     // Auto-play audio when word is completed, wait for it to finish
-    if (mode === 'word') {
+    if (currentMode === 'word') {
       setIsPlayingAudio(true)
-      if (wordData?.audio) {
-        await playAudio(wordData.audio)
+      if (currentWordData?.audio) {
+        await playAudio(currentWordData.audio)
       } else {
-        await speakWord(text, language)
+        await speakWord(currentText, currentLanguage)
       }
       setIsPlayingAudio(false)
     }
     
     // Read the whole sentence after sentence mode is complete
-    if (mode === 'sentence') {
+    if (currentMode === 'sentence') {
       setIsPlayingAudio(true)
-      await speakWord(text, language)
+      await speakWord(currentText, currentLanguage)
       setIsPlayingAudio(false)
     }
     
