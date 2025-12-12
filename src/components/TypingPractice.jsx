@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { getWords, getSentence, getParagraph, fetchWordData, playAudio, speakWord } from '../services/api'
+import { getWords, getSentence, getParagraph, fetchWordData, playAudio } from '../services/api'
 
 function TypingPractice({ mode, language, updateStats }) {
   const [text, setText] = useState('')
@@ -14,6 +14,33 @@ function TypingPractice({ mode, language, updateStats }) {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false)
   const inputRef = useRef(null)
 
+  // Speech synthesis helper function
+  const speakText = async (textToSpeak, lang) => {
+    if (!('speechSynthesis' in window) || !textToSpeak) return
+    
+    speechSynthesis.cancel()
+    await new Promise(r => setTimeout(r, 50))
+    
+    const utterance = new SpeechSynthesisUtterance(textToSpeak)
+    utterance.lang = lang === 'de' ? 'de-DE' : 'en-US'
+    utterance.rate = 0.85
+    utterance.volume = 1
+    
+    // Try to find a matching voice
+    const voices = speechSynthesis.getVoices()
+    const langCode = lang === 'de' ? 'de' : 'en'
+    const voice = voices.find(v => v.lang.startsWith(langCode))
+    if (voice) utterance.voice = voice
+    
+    await new Promise((resolve) => {
+      utterance.onend = resolve
+      utterance.onerror = resolve
+      speechSynthesis.speak(utterance)
+      // Fallback timeout
+      setTimeout(resolve, Math.max(3000, textToSpeak.length * 80))
+    })
+  }
+
   // Load new content based on mode
   const loadContent = useCallback(async () => {
     setIsLoading(true)
@@ -27,8 +54,6 @@ function TypingPractice({ mode, language, updateStats }) {
     if (mode === 'word') {
       const words = getWords(language, 1)
       newText = words[0]
-      
-      // Fetch word data for audio
       newWordData = await fetchWordData(newText, language)
       setWordData(newWordData)
     } else if (mode === 'sentence') {
@@ -47,38 +72,20 @@ function TypingPractice({ mode, language, updateStats }) {
       inputRef.current?.focus()
     }, 100)
 
-    // Play audio at the BEGINNING of each practice
-    // Small delay to ensure UI is ready
-    const playStartAudio = async () => {
-      console.log('=== Playing start audio ===')
-      console.log('Mode:', mode)
-      console.log('Text:', newText?.substring(0, 50))
-      
-      setIsPlayingAudio(true)
-      
-      try {
-        if (mode === 'word') {
-          console.log('Word mode - audio URL:', newWordData?.audio)
-          if (newWordData?.audio) {
-            await playAudio(newWordData.audio)
-          } else {
-            console.log('No API audio, using speech synthesis')
-            await speakWord(newText, language)
-          }
-        } else if (mode === 'sentence') {
-          console.log('Sentence mode - calling speakWord')
-          await speakWord(newText, language)
+    // Auto-play audio at the START of each practice (for word and sentence modes)
+    if (mode === 'word' || mode === 'sentence') {
+      setTimeout(async () => {
+        setIsPlayingAudio(true)
+        
+        if (mode === 'word' && newWordData?.audio) {
+          await playAudio(newWordData.audio)
+        } else {
+          await speakText(newText, language)
         }
-        // For paragraphs: don't auto-play (too long)
-      } catch (err) {
-        console.error('Audio error:', err)
-      }
-      
-      setIsPlayingAudio(false)
-      console.log('=== Audio finished ===')
+        
+        setIsPlayingAudio(false)
+      }, 300)
     }
-
-    setTimeout(playStartAudio, 300)
   }, [mode, language])
 
   // Load content when mode or language changes
@@ -88,7 +95,6 @@ function TypingPractice({ mode, language, updateStats }) {
 
   // Handle keyboard input
   const handleKeyDown = (e) => {
-    // Prevent default for most keys to control input
     if (e.key === 'Tab') {
       e.preventDefault()
       setShowHint(!showHint)
@@ -132,16 +138,11 @@ function TypingPractice({ mode, language, updateStats }) {
       setCurrentIndex(prev => prev + 1)
       setUserInput(value)
       
-      // Check if completed
       if (currentIndex + 1 >= text.length) {
         setTimeout(() => handleComplete(), 300)
       }
-    } else {
-      // Visual feedback for incorrect - don't advance
-      setUserInput(prev => prev) // Keep current input
     }
 
-    // Update stats
     updateStats({
       correctChars: correctChars + (isCorrect ? 1 : 0),
       totalChars: totalChars + 1,
@@ -150,10 +151,8 @@ function TypingPractice({ mode, language, updateStats }) {
   }
 
   const handleComplete = async () => {
-    // Prevent double-triggers while audio is playing
     if (isPlayingAudio) return
     
-    // Capture current values before any state changes
     const currentText = text
     const currentWordData = wordData
     const currentMode = mode
@@ -173,18 +172,16 @@ function TypingPractice({ mode, language, updateStats }) {
       if (currentWordData?.audio) {
         await playAudio(currentWordData.audio)
       } else {
-        await speakWord(currentText, currentLanguage)
+        await speakText(currentText, currentLanguage)
       }
       setIsPlayingAudio(false)
     }
     
-    // For SENTENCE mode: audio plays at the START of next one (not at end)
-    // Just load next content
-    
+    // Load next content (audio will auto-play at the start)
     loadContent()
   }
 
-  // Play audio for current word/sentence/paragraph
+  // Manual play audio button
   const handlePlayAudio = async () => {
     if (isPlayingAudio) return
     
@@ -193,7 +190,7 @@ function TypingPractice({ mode, language, updateStats }) {
     if (mode === 'word' && wordData?.audio) {
       await playAudio(wordData.audio)
     } else {
-      await speakWord(text, language)
+      await speakText(text, language)
     }
     
     setIsPlayingAudio(false)
@@ -212,7 +209,6 @@ function TypingPractice({ mode, language, updateStats }) {
         className += ' pending'
       }
 
-      // Handle spaces and special characters
       const displayChar = char === ' ' ? '\u00A0' : char
 
       return (
@@ -327,4 +323,3 @@ function TypingPractice({ mode, language, updateStats }) {
 }
 
 export default TypingPractice
-
