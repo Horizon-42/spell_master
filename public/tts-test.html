@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TTS Test</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #1a1a2e;
+      color: #eee;
+    }
+    h1 { color: #6366f1; }
+    button {
+      padding: 15px 30px;
+      font-size: 18px;
+      margin: 10px;
+      cursor: pointer;
+      background: #6366f1;
+      color: white;
+      border: none;
+      border-radius: 8px;
+    }
+    button:hover { background: #4f46e5; }
+    .log {
+      background: #0a0a0f;
+      padding: 20px;
+      border-radius: 8px;
+      margin-top: 20px;
+      font-family: monospace;
+      white-space: pre-wrap;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .success { color: #10b981; }
+    .error { color: #ef4444; }
+    .info { color: #6366f1; }
+    input, textarea {
+      width: 100%;
+      padding: 10px;
+      margin: 10px 0;
+      font-size: 16px;
+      border-radius: 8px;
+      border: 1px solid #333;
+      background: #2a2a3e;
+      color: white;
+    }
+    textarea { height: 100px; }
+    select {
+      padding: 10px;
+      font-size: 16px;
+      margin: 10px;
+      border-radius: 8px;
+      background: #2a2a3e;
+      color: white;
+      border: 1px solid #333;
+    }
+  </style>
+</head>
+<body>
+  <h1>🔊 Text-to-Speech Test</h1>
+  
+  <div>
+    <h3>1. Check Browser Support</h3>
+    <button onclick="checkSupport()">Check TTS Support</button>
+  </div>
+
+  <div>
+    <h3>2. Load Voices</h3>
+    <button onclick="loadVoices()">Load & List Voices</button>
+    <select id="voiceSelect"></select>
+  </div>
+
+  <div>
+    <h3>3. Test Simple Word</h3>
+    <input type="text" id="wordInput" value="hello" placeholder="Enter a word">
+    <button onclick="speakWord()">Speak Word</button>
+  </div>
+
+  <div>
+    <h3>4. Test Sentence</h3>
+    <textarea id="sentenceInput">The quick brown fox jumps over the lazy dog.</textarea>
+    <button onclick="speakSentence()">Speak Sentence</button>
+  </div>
+
+  <div>
+    <h3>5. Test with Different Settings</h3>
+    <button onclick="speakWithSettings(0.5)">Slow (0.5x)</button>
+    <button onclick="speakWithSettings(1.0)">Normal (1x)</button>
+    <button onclick="speakWithSettings(1.5)">Fast (1.5x)</button>
+  </div>
+
+  <div>
+    <h3>6. Cancel Speech</h3>
+    <button onclick="cancelSpeech()">Cancel All Speech</button>
+  </div>
+
+  <div class="log" id="log"></div>
+
+  <script>
+    const logDiv = document.getElementById('log');
+    
+    function log(message, type = 'info') {
+      const time = new Date().toLocaleTimeString();
+      const colorClass = type === 'success' ? 'success' : type === 'error' ? 'error' : 'info';
+      logDiv.innerHTML += `<span class="${colorClass}">[${time}] ${message}</span>\n`;
+      logDiv.scrollTop = logDiv.scrollHeight;
+      console.log(message);
+    }
+
+    function checkSupport() {
+      log('=== Checking TTS Support ===');
+      
+      if ('speechSynthesis' in window) {
+        log('✓ speechSynthesis is available', 'success');
+        log('  - speaking: ' + speechSynthesis.speaking);
+        log('  - pending: ' + speechSynthesis.pending);
+        log('  - paused: ' + speechSynthesis.paused);
+      } else {
+        log('✗ speechSynthesis is NOT available', 'error');
+        return;
+      }
+
+      if (typeof SpeechSynthesisUtterance !== 'undefined') {
+        log('✓ SpeechSynthesisUtterance is available', 'success');
+      } else {
+        log('✗ SpeechSynthesisUtterance is NOT available', 'error');
+      }
+    }
+
+    function loadVoices() {
+      log('=== Loading Voices ===');
+      
+      const voices = speechSynthesis.getVoices();
+      log('Found ' + voices.length + ' voices');
+      
+      const select = document.getElementById('voiceSelect');
+      select.innerHTML = '';
+      
+      if (voices.length === 0) {
+        log('No voices found. Waiting for voiceschanged event...', 'error');
+        
+        speechSynthesis.onvoiceschanged = () => {
+          log('voiceschanged event fired!', 'success');
+          loadVoices();
+        };
+        return;
+      }
+      
+      voices.forEach((voice, i) => {
+        const option = document.createElement('option');
+        option.value = i;
+        option.textContent = `${voice.name} (${voice.lang})`;
+        select.appendChild(option);
+        
+        if (i < 10) {
+          log(`  ${i}: ${voice.name} - ${voice.lang} ${voice.default ? '(default)' : ''}`);
+        }
+      });
+      
+      if (voices.length > 10) {
+        log(`  ... and ${voices.length - 10} more voices`);
+      }
+    }
+
+    function speakWord() {
+      const word = document.getElementById('wordInput').value;
+      log('=== Speaking Word: "' + word + '" ===');
+      speak(word);
+    }
+
+    function speakSentence() {
+      const sentence = document.getElementById('sentenceInput').value;
+      log('=== Speaking Sentence ===');
+      log('Text: "' + sentence.substring(0, 50) + '..."');
+      speak(sentence);
+    }
+
+    function speakWithSettings(rate) {
+      const text = document.getElementById('sentenceInput').value;
+      log('=== Speaking with rate=' + rate + ' ===');
+      speak(text, rate);
+    }
+
+    function speak(text, rate = 0.85) {
+      // Cancel any ongoing speech
+      speechSynthesis.cancel();
+      log('Cancelled previous speech');
+      
+      // Create utterance
+      const utterance = new SpeechSynthesisUtterance(text);
+      
+      // Get selected voice
+      const voices = speechSynthesis.getVoices();
+      const voiceSelect = document.getElementById('voiceSelect');
+      if (voiceSelect.value && voices[voiceSelect.value]) {
+        utterance.voice = voices[voiceSelect.value];
+        log('Using voice: ' + voices[voiceSelect.value].name);
+      } else {
+        log('Using default voice');
+      }
+      
+      utterance.rate = rate;
+      utterance.pitch = 1;
+      utterance.volume = 1;
+      utterance.lang = 'en-US';
+      
+      log('Utterance settings: rate=' + rate + ', pitch=1, volume=1');
+
+      // Event handlers
+      utterance.onstart = () => {
+        log('▶️ Speech STARTED', 'success');
+      };
+
+      utterance.onend = () => {
+        log('✓ Speech ENDED', 'success');
+      };
+
+      utterance.onerror = (e) => {
+        log('✗ Speech ERROR: ' + e.error, 'error');
+        log('  Error details: ' + JSON.stringify({
+          error: e.error,
+          charIndex: e.charIndex,
+          elapsedTime: e.elapsedTime
+        }), 'error');
+      };
+
+      utterance.onpause = () => {
+        log('⏸️ Speech PAUSED');
+      };
+
+      utterance.onresume = () => {
+        log('▶️ Speech RESUMED');
+      };
+
+      utterance.onboundary = (e) => {
+        // Log word boundaries
+        if (e.name === 'word') {
+          // log('📍 Word boundary: ' + e.charIndex);
+        }
+      };
+
+      // Speak!
+      log('Calling speechSynthesis.speak()...');
+      speechSynthesis.speak(utterance);
+      
+      // Check state after a moment
+      setTimeout(() => {
+        log('State check: speaking=' + speechSynthesis.speaking + 
+            ', pending=' + speechSynthesis.pending + 
+            ', paused=' + speechSynthesis.paused);
+      }, 100);
+    }
+
+    function cancelSpeech() {
+      speechSynthesis.cancel();
+      log('Speech cancelled', 'info');
+    }
+
+    // Auto-check on load
+    window.onload = () => {
+      log('Page loaded. Click buttons to test TTS.');
+      checkSupport();
+      
+      // Try to load voices
+      setTimeout(loadVoices, 500);
+    };
+  </script>
+</body>
+</html>
+
